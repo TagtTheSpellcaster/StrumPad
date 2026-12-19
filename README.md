@@ -1,6 +1,6 @@
 # StrumPad
 
-[![Version](https://img.shields.io/badge/version-1.5.5-blue.svg)](https://github.com/TagtTheSpellcaster/StrumPad)
+[![Version](https://img.shields.io/badge/version-1.5.7-blue.svg)](https://github.com/TagtTheSpellcaster/StrumPad)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://www.gnu.org/licenses/agpl-3.0.html)
 [![JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-F7DF1E.svg)](https://developer.mozilla.org/en-US/docs/Web/JavaScript)
 [![Web Audio API](https://img.shields.io/badge/Web%20Audio%20API-Native-8B5CF6.svg)](https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API)
@@ -8,7 +8,7 @@
 
 **▶ [Launch StrumPad](https://tagtthespellcaster.github.io/StrumPad/)**
 
-**StrumPad v1.5.5** is a browser-based, vintage-style **chord machine and analog-modeled synthesizer** designed for playing chords, exploring harmonic progressions, and experimenting with sound.
+**StrumPad v1.5.7** is a browser-based, vintage-style **chord machine and analog-modeled synthesizer** designed for playing chords, exploring harmonic progressions, and experimenting with sound.
 
 Its main purpose is harmonic exploration: select a musical style, choose a progression, establish the key by playing its first chord, and then follow the visual guidance provided by the **Harmonic Progression Assistant**.
 
@@ -62,7 +62,7 @@ StrumPad provides performance toggles to control chord behavior and voice moveme
 
 When none of the rhythm/arpeggio modes is active, the chord is played as a simultaneous chord.
 
-The **Speed** control determines the step delay between notes (in milliseconds) for Strum Mode and the Arpeggiator.
+Two independent controls set the step delay between notes: **Strum Speed** (10–80 ms) for Strum Mode and **Arp Speed** (50–400 ms) for the Arpeggiator. Both are scheduled on the Web Audio clock, so spacing is exact and not affected by timer jitter.
 
 Only one main performance mode (Drone, Strum, or Arpeggiator) can be active at a time, while **Smooth Voice Leading** can be combined with any mode.
 
@@ -73,7 +73,7 @@ When playing through a harmonic progression with **Smooth Voice Leading** enable
 
 ### Configurable Cyclic Arpeggiator Engine
 
-StrumPad v1.5.5 features a dedicated, continuous **Arpeggiator Engine** that transforms chord voicings into dynamic, repeating pitch patterns.
+StrumPad v1.5.7 features a dedicated, continuous **Arpeggiator Engine** that transforms chord voicings into dynamic, repeating pitch patterns.
 
 Key parameters include:
 
@@ -115,18 +115,33 @@ The master volume uses a non-linear perceptual response rather than a simple lin
 
 ---
 
-### ADSR Envelope Generator
+### ADSR Envelope Generator (One-Shot)
 
-The synthesis engine includes four envelope parameters:
+Notes in StrumPad are **one-shot**: pressing a chord triggers each note once, and there is no note-off. The envelope therefore works as follows:
 
-- **Attack**
-- **Decay**
-- **Sustain**
-- **Release**
+- **Attack** — time to reach the peak level.
+- **Decay** — time to fall from the peak to the sustain level.
+- **Sustain** — a *level* (0–100%), held for a fixed **0.2 s**.
+- **Release** — time to fade to silence after the hold.
 
-The current envelope is displayed graphically on a vintage CRT-style monitor.
+The lowpass filter cutoff follows the same attack/decay shape. With the highpass filter the cutoff is constant.
 
-Changing the ADSR controls updates the envelope and the sound engine in real time.
+The vintage CRT-style monitor draws exactly this shape: the horizontal axis is real time, the dashed line marks where the release starts, and the total note duration is shown in the corner. Changing the ADSR controls updates the display and the sound engine in real time.
+
+Consequence for presets: a preset with Sustain at 100% (such as ORGAN) does not hold a note indefinitely; it plays for the attack and decay time plus 0.2 s, then releases. Sustained sounds are provided by **Drone Mode**.
+
+**Drone Mode** uses its own voice: it ignores waveform, Osc2, decay, sustain, release and LFO, and uses only the Attack time. A drone chord is held until the next chord, the mode is turned off or audio is switched off; replaced chords fade out in about 30 ms.
+
+**Tremolo** is a true amplitude modulation applied after the envelope: the level swings between (1 − Depth) and 1, so release tails remain silent.
+
+---
+
+### Master Bus & Voice Management
+
+- The master output passes through a dynamics compressor with limiter-like settings, to keep dense chords and fast arpeggios from clipping.
+- The mix of Osc1 and Osc2 is normalised, so changing **Osc2 Mix** changes the balance and not the overall level.
+- Polyphony is capped at **48 simultaneous voices**; when the cap is exceeded the oldest voice fades out quickly.
+- The master volume is applied even while audio is switched off.
 
 ---
 
@@ -175,3 +190,18 @@ For example:
 ```text
 Golden Pop
 I - V (bVII) - vi (I) - IV (ii)
+```
+
+Chords outside the parentheses are the **main** chords of each step. Chords inside the parentheses are **alternatives** (substitutions) that can be played in place of the main chord.
+
+Using the assistant:
+
+1. Select a **Musical Genre** and a **Style**. The progression is shown in Roman numerals.
+2. Press the first chord of the progression on the matrix. StrumPad deduces the key from that chord and shows the progression in real chord names, for example `Chords [C]: C - G(F) - Am(C) - F(Dm)`.
+3. The buttons for the next step are highlighted: **solid amber** for the main chord and **dashed blue** for the alternatives.
+4. Pressing the expected chord advances to the next step. After the last step the progression restarts from step 1.
+5. A chord that is not part of the next step does not advance or reset the progression. Pressing a chord that is a valid first step restarts the progression in the key deduced from that chord.
+
+**Smooth Voice Leading** becomes available once a genre and a style are selected, and applies only to chords that belong to the progression.
+
+Notation notes: lowercase numerals are minor chords, `b` lowers a degree by a semitone, `°` is diminished, and a plain lowercase `vii` is read as the diminished leading-tone chord. Chord names use flats (Db, Eb, Ab, Bb) and F#, the same spelling as the matrix.

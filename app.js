@@ -1,3 +1,9 @@
+// One-shot envelope model: the note is triggered once, holds the sustain level for a
+// fixed time, then releases. The engine and the ADSR display share this value.
+const ONE_SHOT_HOLD_SEC = 0.2;
+// Fade used when a drone chord is replaced or stopped (avoids clicks)
+const DRONE_FADE_SEC = 0.03;
+
 /**
  * Web Audio API Engine Class for StrumPad Synth
  */
@@ -37,7 +43,15 @@ class WebAudioEngine {
         this.osc2Mix = 0.6;
 
         this.activeDroneNodes = [];
-        this.scheduledTimeouts = [];
+
+        // Polyphony management (non-drone voices) and audio-clock scheduling
+        this.voices = [];          // { endTime, stealGain, oscillators[] }
+        this.maxVoices = 48;       // hard cap on simultaneously alive voices
+        this.compressor = null;
+        this.suspendTimer = null;
+        this.arpNextTime = 0;      // audio-clock time of the next arpeggio step
+        this.arpLookahead = 0.06;  // seconds scheduled ahead of the audio clock
+        this.arpTickMs = 20;       // scheduler wake-up interval
 
         // ADSR Envelope Parameters
         this.attackTime = 0.10;
@@ -56,13 +70,27 @@ class WebAudioEngine {
     }
 
     init() {
+        if (this.suspendTimer) {
+            clearTimeout(this.suspendTimer);
+            this.suspendTimer = null;
+        }
         if (!this.initialized) {
             const AudioCtx = window.AudioContext || window.webkitAudioContext;
             this.ctx = new AudioCtx();
 
             this.masterGain = this.ctx.createGain();
             this.masterGain.gain.setValueAtTime(this.volume, this.ctx.currentTime);
-            this.masterGain.connect(this.ctx.destination);
+
+            // Master bus: gain -> compressor (limiter-like settings) -> output
+            this.compressor = this.ctx.createDynamicsCompressor();
+            this.compressor.threshold.setValueAtTime(-14, this.ctx.currentTime);
+            this.compressor.knee.setValueAtTime(8, this.ctx.currentTime);
+            this.compressor.ratio.setValueAtTime(12, this.ctx.currentTime);
+            this.compressor.attack.setValueAtTime(0.003, this.ctx.currentTime);
+            this.compressor.release.setValueAtTime(0.12, this.ctx.currentTime);
+
+            this.masterGain.connect(this.compressor);
+            this.compressor.connect(this.ctx.destination);
 
             this.initialized = true;
         }
@@ -78,9 +106,14 @@ class WebAudioEngine {
         if (!active) {
             this.stopAll();
             if (this.ctx) {
-                try {
-                    this.ctx.suspend();
-                } catch (e) {}
+                // Suspend only after the short voice fade-out has been rendered
+                if (this.suspendTimer) clearTimeout(this.suspendTimer);
+                this.suspendTimer = setTimeout(() => {
+                    this.suspendTimer = null;
+                    if (!this.audioActive && this.ctx) {
+                        try { this.ctx.suspend(); } catch (e) {}
+                    }
+                }, 250);
             }
         } else {
             this.init();
@@ -89,28 +122,59 @@ class WebAudioEngine {
 
     stopAll() {
         this.stopArp();
-        this.scheduledTimeouts.forEach(t => clearTimeout(t));
-        this.scheduledTimeouts = [];
+        this.releaseAllVoices();
 
+        const fadeStart = this.ctx ? this.ctx.currentTime : 0;
         this.activeDroneNodes.forEach(item => {
             try {
-                if (item.gain) {
-                    item.gain.gain.setValueAtTime(0.0001, this.ctx ? this.ctx.currentTime : 0);
+                if (item.releaseGain) {
+                    item.releaseGain.gain.setTargetAtTime(0, fadeStart, DRONE_FADE_SEC / 3);
                 }
                 item.oscillators.forEach(osc => {
-                    try { osc.stop(); osc.disconnect(); } catch (e) {}
+                    try { osc.stop(fadeStart + DRONE_FADE_SEC * 4); } catch (e) {}
                 });
             } catch (e) {}
         });
         this.activeDroneNodes = [];
     }
 
+    // Fast fade-out and stop of a single voice (also cancels not-yet-started voices)
+    killVoice(voice, fadeSec = 0.02) {
+        if (!this.ctx) return;
+        const t = this.ctx.currentTime;
+        try {
+            voice.stealGain.gain.cancelScheduledValues(t);
+            voice.stealGain.gain.setTargetAtTime(0, t, fadeSec / 3);
+        } catch (e) {}
+        voice.oscillators.forEach(osc => {
+            try { osc.stop(t + fadeSec * 4); } catch (e) {}
+        });
+        voice.endTime = t + fadeSec * 4;
+    }
+
+    releaseAllVoices() {
+        this.voices.forEach(v => this.killVoice(v));
+        this.voices = [];
+    }
+
+    // Registers a voice and steals the oldest ones above the polyphony cap
+    registerVoice(voice) {
+        const now = this.ctx.currentTime;
+        this.voices = this.voices.filter(v => v.endTime > now);
+        while (this.voices.length >= this.maxVoices) {
+            this.killVoice(this.voices.shift());
+        }
+        this.voices.push(voice);
+    }
+
     setVolume(val) {
         const normalized = Math.max(0, Math.min(100, val)) / 100;
         this.volume = normalized === 0 ? 0 : Math.pow(normalized, 1.5);
 
-        if (this.masterGain && this.ctx && this.audioActive) {
-            this.masterGain.gain.linearRampToValueAtTime(this.volume, this.ctx.currentTime + 0.05);
+        // Applied even while audio is OFF, so the level is correct when audio comes back.
+        // setTargetAtTime has no dependency on the previous automation event.
+        if (this.masterGain && this.ctx) {
+            this.masterGain.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.015);
         }
     }
 
@@ -195,10 +259,11 @@ class WebAudioEngine {
         this.releaseTime = release;
     }
 
-    playNote(midiNote, gainMultiplier = 1.0) {
+    playNote(midiNote, gainMultiplier = 1.0, when = null) {
         if (!this.audioActive || !this.ctx) return;
 
-        const now = this.ctx.currentTime;
+        // 'now' is the voice start time: audio-clock time passed by the caller, or immediate
+        const now = (when !== null && when > this.ctx.currentTime) ? when : this.ctx.currentTime;
         const actualMidiNote = midiNote + this.octaveOffset;
         const freq = 440 * Math.pow(2, (actualMidiNote - 69) / 12);
 
@@ -235,12 +300,16 @@ class WebAudioEngine {
                 oscList.push(osc);
             });
 
+            // releaseGain: dedicated node for the fade-out (no other automation on it)
+            const releaseGain = this.ctx.createGain();
             filter.connect(voiceGain);
-            voiceGain.connect(this.masterGain);
+            voiceGain.connect(releaseGain);
+            releaseGain.connect(this.masterGain);
 
             this.activeDroneNodes.push({
                 oscillators: oscList,
-                gain: voiceGain
+                gain: voiceGain,
+                releaseGain: releaseGain
             });
         } else {
             const osc1 = this.ctx.createOscillator();
@@ -253,8 +322,12 @@ class WebAudioEngine {
             const detunedFreq = freq * Math.pow(2, this.osc2DetuneCents / 1200);
             osc2.frequency.setValueAtTime(detunedFreq, now);
 
+            // Normalised oscillator mix: osc1 + osc2 never exceed unity peak
+            const mixNorm = 1 / (1 + this.osc2Mix);
+            const osc1GainNode = this.ctx.createGain();
+            osc1GainNode.gain.setValueAtTime(mixNorm, now);
             const osc2GainNode = this.ctx.createGain();
-            osc2GainNode.gain.setValueAtTime(this.osc2Mix, now);
+            osc2GainNode.gain.setValueAtTime(this.osc2Mix * mixNorm, now);
 
             const filter = this.ctx.createBiquadFilter();
             filter.type = this.filterType;
@@ -272,19 +345,22 @@ class WebAudioEngine {
             }
 
             const voiceGain = this.ctx.createGain();
-            const peakGain = 0.4 * gainMultiplier;
+            const peakGain = 0.5 * gainMultiplier;
             const sustainGain = Math.max(0.0001, peakGain * this.sustainLevel);
 
             voiceGain.gain.setValueAtTime(0.0001, now);
             voiceGain.gain.linearRampToValueAtTime(peakGain, now + this.attackTime);
             voiceGain.gain.exponentialRampToValueAtTime(sustainGain, now + this.attackTime + this.decayTime);
 
-            const noteDuration = this.attackTime + this.decayTime + 0.2;
+            const noteDuration = this.attackTime + this.decayTime + ONE_SHOT_HOLD_SEC;
             voiceGain.gain.setValueAtTime(sustainGain, now + noteDuration);
             voiceGain.gain.exponentialRampToValueAtTime(0.0001, now + noteDuration + this.releaseTime);
 
+            let lfoNode = null;
+            let tremoloNode = null;
             if (this.lfoDepth > 0 && (this.vibratoEnabled || this.tremoloEnabled)) {
                 const lfo = this.ctx.createOscillator();
+                lfoNode = lfo;
                 lfo.frequency.setValueAtTime(this.lfoRate, now);
 
                 if (this.vibratoEnabled) {
@@ -296,28 +372,48 @@ class WebAudioEngine {
                 }
 
                 if (this.tremoloEnabled) {
-                    const tremoloGain = this.ctx.createGain();
-                    tremoloGain.gain.setValueAtTime((this.lfoDepth / 100) * 0.3, now);
-                    lfo.connect(tremoloGain);
-                    tremoloGain.connect(voiceGain.gain);
+                    // Multiplicative amplitude modulation, in series after the envelope:
+                    // the gain swings between (1 - depth) and 1, so the release tail stays silent
+                    const m = this.lfoDepth / 100;
+                    tremoloNode = this.ctx.createGain();
+                    tremoloNode.gain.setValueAtTime(1 - m / 2, now);
+                    const tremoloAmount = this.ctx.createGain();
+                    tremoloAmount.gain.setValueAtTime(m / 2, now);
+                    lfo.connect(tremoloAmount);
+                    tremoloAmount.connect(tremoloNode.gain);
                 }
 
                 lfo.start(now);
                 lfo.stop(now + noteDuration + this.releaseTime + 0.1);
             }
 
-            osc1.connect(filter);
+            osc1.connect(osc1GainNode);
+            osc1GainNode.connect(filter);
             osc2.connect(osc2GainNode);
             osc2GainNode.connect(filter);
 
+            // stealGain: separate node used only for fast fades (voice stealing / stop)
+            const stealGain = this.ctx.createGain();
             filter.connect(voiceGain);
-            voiceGain.connect(this.masterGain);
+            if (tremoloNode) {
+                voiceGain.connect(tremoloNode);
+                tremoloNode.connect(stealGain);
+            } else {
+                voiceGain.connect(stealGain);
+            }
+            stealGain.connect(this.masterGain);
 
             osc1.start(now);
             osc2.start(now);
             const totalTime = noteDuration + this.releaseTime + 0.1;
             osc1.stop(now + totalTime);
             osc2.stop(now + totalTime);
+
+            this.registerVoice({
+                endTime: now + totalTime,
+                stealGain,
+                oscillators: lfoNode ? [osc1, osc2, lfoNode] : [osc1, osc2]
+            });
         }
     }
 
@@ -326,6 +422,7 @@ class WebAudioEngine {
         this.stopArp();
         this.arpCurrentStep = 0;
         this.updateArpNotes();
+        this.arpNextTime = this.ctx ? this.ctx.currentTime + 0.005 : 0;
         this.runArpCycle();
     }
 
@@ -383,43 +480,57 @@ class WebAudioEngine {
         }
     }
 
+    // Schedules one arpeggio step at an exact audio-clock time
+    scheduleArpStep(when) {
+        if (!this.arpNotes || this.arpNotes.length === 0) return;
+
+        let noteToPlay;
+
+        if (this.arpPattern === 'random') {
+            let candidates = this.arpNotes;
+            if (candidates.length > 1 && this.lastRandomNote !== null) {
+                candidates = candidates.filter(n => n !== this.lastRandomNote);
+            }
+            noteToPlay = candidates[Math.floor(Math.random() * candidates.length)];
+            this.lastRandomNote = noteToPlay;
+        } else {
+            const noteIndex = this.arpCurrentStep % this.arpNotes.length;
+            noteToPlay = this.arpNotes[noteIndex];
+        }
+
+        // Metric Accent Gain Calculation
+        let accentMultiplier = 1.0;
+        if (this.arpRate === '4/4') {
+            if (this.arpCurrentStep % 4 === 0) accentMultiplier = 1.35;
+        } else if (this.arpRate === '3/4') {
+            if (this.arpCurrentStep % 3 === 0) accentMultiplier = 1.35;
+        } else if (this.arpRate === '6/8') {
+            const subStep = this.arpCurrentStep % 6;
+            if (subStep === 0) accentMultiplier = 1.40;
+            else if (subStep === 3) accentMultiplier = 1.20;
+        }
+
+        this.playNote(noteToPlay, accentMultiplier, when);
+        this.arpCurrentStep++;
+    }
+
+    // Lookahead scheduler: a short timer wakes up often and schedules every step
+    // that falls inside the lookahead window, timestamped on the audio clock.
     runArpCycle() {
-        if (!this.arpMode || !this.audioActive) return;
+        if (!this.arpMode || !this.audioActive || !this.ctx) return;
 
-        if (this.arpNotes && this.arpNotes.length > 0) {
-            let noteToPlay;
+        const now = this.ctx.currentTime;
+        if (this.arpNextTime < now) this.arpNextTime = now; // resync after a stall
 
-            if (this.arpPattern === 'random') {
-                let candidates = this.arpNotes;
-                if (candidates.length > 1 && this.lastRandomNote !== null) {
-                    candidates = candidates.filter(n => n !== this.lastRandomNote);
-                }
-                noteToPlay = candidates[Math.floor(Math.random() * candidates.length)];
-                this.lastRandomNote = noteToPlay;
-            } else {
-                const noteIndex = this.arpCurrentStep % this.arpNotes.length;
-                noteToPlay = this.arpNotes[noteIndex];
-            }
-
-            // Metric Accent Gain Calculation
-            let accentMultiplier = 1.0;
-            if (this.arpRate === '4/4') {
-                if (this.arpCurrentStep % 4 === 0) accentMultiplier = 1.35;
-            } else if (this.arpRate === '3/4') {
-                if (this.arpCurrentStep % 3 === 0) accentMultiplier = 1.35;
-            } else if (this.arpRate === '6/8') {
-                const subStep = this.arpCurrentStep % 6;
-                if (subStep === 0) accentMultiplier = 1.40;
-                else if (subStep === 3) accentMultiplier = 1.20;
-            }
-
-            this.playNote(noteToPlay, accentMultiplier);
-            this.arpCurrentStep++;
+        const horizon = now + this.arpLookahead;
+        while (this.arpNextTime < horizon) {
+            this.scheduleArpStep(this.arpNextTime);
+            this.arpNextTime += Math.max(0.02, this.arpSpeedMs / 1000);
         }
 
         this.arpTimer = setTimeout(() => {
             this.runArpCycle();
-        }, this.arpSpeedMs);
+        }, this.arpTickMs);
     }
 
     strumChord(midiNotes) {
@@ -438,13 +549,10 @@ class WebAudioEngine {
             }
         } else if (this.strumMode) {
             const notes = midiNotes.slice(0, 5);
+            const t0 = this.ctx.currentTime;
+            const stepSec = this.strumSpeedMs / 1000;
             notes.forEach((note, idx) => {
-                const t = setTimeout(() => {
-                    if (this.audioActive) {
-                        this.playNote(note);
-                    }
-                }, idx * this.strumSpeedMs);
-                this.scheduledTimeouts.push(t);
+                this.playNote(note, 1.0, t0 + idx * stepSec);
             });
         } else {
             const notes = midiNotes.slice(0, 4);
@@ -460,20 +568,46 @@ class AdsrCanvasRenderer {
     constructor(canvas) {
         this.canvas = canvas;
         this.ctx = canvas.getContext('2d');
+        this.cssWidth = 0;
+        this.cssHeight = 0;
+        this.lastParams = null;
         this.resize();
-        window.addEventListener('resize', () => this.resize());
+
+        const parent = canvas.parentElement;
+        if (parent && typeof ResizeObserver !== 'undefined') {
+            this.observer = new ResizeObserver(() => this.resize());
+            this.observer.observe(parent);
+        } else {
+            window.addEventListener('resize', () => this.resize());
+        }
     }
 
     resize() {
         if (!this.canvas || !this.canvas.parentElement) return;
-        const rect = this.canvas.parentElement.getBoundingClientRect();
-        this.canvas.width = rect.width;
-        this.canvas.height = rect.height;
+        const parent = this.canvas.parentElement;
+        // clientWidth/Height = padding box, which is what the absolutely positioned canvas covers
+        const cssW = parent.clientWidth;
+        const cssH = parent.clientHeight;
+        if (!cssW || !cssH) return;
+
+        const dpr = window.devicePixelRatio || 1;
+        this.cssWidth = cssW;
+        this.cssHeight = cssH;
+        this.canvas.width = Math.round(cssW * dpr);
+        this.canvas.height = Math.round(cssH * dpr);
+        this.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        // Resizing clears the canvas: redraw the last envelope
+        if (this.lastParams) this.draw(...this.lastParams);
     }
 
+    // One-shot envelope: attack -> decay -> fixed hold at the sustain level -> release.
+    // The horizontal axis is real time, so the shape matches what the engine plays.
     draw(attack, decay, sustain, release) {
-        const width = this.canvas.width;
-        const height = this.canvas.height;
+        this.lastParams = [attack, decay, sustain, release];
+        const width = this.cssWidth;
+        const height = this.cssHeight;
+        if (!width || !height) return;
         const ctx = this.ctx;
 
         ctx.fillStyle = '#020803';
@@ -498,30 +632,33 @@ class AdsrCanvasRenderer {
             ctx.stroke();
         }
 
-        const padding = 10;
-        const drawW = width - (padding * 2);
-        const drawH = height - (padding * 2);
+        const padX = 10;
+        const padTop = 18;
+        const padBottom = 12;
+        const drawW = width - (padX * 2);
+        const drawH = height - padTop - padBottom;
 
-        const totalRelativeTime = attack + decay + 1.0 + release;
-        const attackW = (attack / totalRelativeTime) * drawW;
-        const decayW = (decay / totalRelativeTime) * drawW;
-        const sustainW = (1.0 / totalRelativeTime) * drawW;
-        const releaseW = (release / totalRelativeTime) * drawW;
+        const hold = ONE_SHOT_HOLD_SEC;
+        const total = attack + decay + hold + release;
+        const attackW = (attack / total) * drawW;
+        const decayW = (decay / total) * drawW;
+        const holdW = (hold / total) * drawW;
+        const releaseW = (release / total) * drawW;
 
-        const x0 = padding;
-        const y0 = height - padding;
+        const x0 = padX;
+        const y0 = height - padBottom;
 
         const x1 = x0 + attackW;
-        const y1 = padding;
+        const y1 = padTop;
 
         const x2 = x1 + decayW;
-        const y2 = height - padding - (sustain * drawH);
+        const y2 = y0 - (sustain * drawH);
 
-        const x3 = x2 + sustainW;
+        const x3 = x2 + holdW;
         const y3 = y2;
 
         const x4 = x3 + releaseW;
-        const y4 = height - padding;
+        const y4 = y0;
 
         ctx.beginPath();
         ctx.moveTo(x0, y0);
@@ -532,11 +669,22 @@ class AdsrCanvasRenderer {
         ctx.lineTo(x4, y0);
         ctx.closePath();
 
-        const grad = ctx.createLinearGradient(0, padding, 0, height - padding);
+        const grad = ctx.createLinearGradient(0, padTop, 0, y0);
         grad.addColorStop(0, 'rgba(0, 255, 102, 0.25)');
         grad.addColorStop(1, 'rgba(0, 255, 102, 0.0)');
         ctx.fillStyle = grad;
         ctx.fill();
+
+        // Note-off marker: the end of the fixed hold, where the release starts
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.strokeStyle = 'rgba(0, 255, 102, 0.45)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(x3, padTop);
+        ctx.lineTo(x3, y0);
+        ctx.stroke();
+        ctx.restore();
 
         ctx.beginPath();
         ctx.moveTo(x0, y0);
@@ -558,6 +706,20 @@ class AdsrCanvasRenderer {
             ctx.fillStyle = '#ffffff';
             ctx.fill();
         });
+
+        // Labels: mode, total duration, segment letters (only where the segment is wide enough)
+        ctx.font = '9px monospace';
+        ctx.fillStyle = 'rgba(0, 255, 102, 0.8)';
+        ctx.textAlign = 'left';
+        ctx.fillText('ONE-SHOT', padX, 11);
+        ctx.textAlign = 'right';
+        ctx.fillText(`${total.toFixed(2)} s`, width - padX, 11);
+
+        ctx.textAlign = 'center';
+        [ ['A', x0, x1], ['D', x1, x2], ['S', x2, x3], ['R', x3, x4] ].forEach(([label, xa, xb]) => {
+            if (xb - xa >= 10) ctx.fillText(label, (xa + xb) / 2, height - 2);
+        });
+        ctx.textAlign = 'left';
     }
 }
 
@@ -719,7 +881,7 @@ const GENRES_DATA = {
         "Simple Cadence": "I - IV (ii) - V (bVII) - I (vi)",
         "Pachelbel": "I - V (iii) - vi (I) - iii (V) - IV (ii) - I (vi) - IV (ii) - V (bVII)",
         "Diminished Cadence": "I - vii° (V) - I",
-        "Romanesca": "I - V (vi) - vi (IV) - III (I) - IV (ii) - I (vi) - IV (ii) - V (bVII)",
+        "Romanesca": "bIII - bVII - i - V - bIII - bVII - i - V - i",
         "Andalusian Classical": "i - bVII (v) - bVI (iv) - V (bVII)"
     },
     "Jazz & Dixieland": {
@@ -1005,6 +1167,9 @@ function parseDegreeToChord(degreeStr, keyRootName) {
         if (isMinor && !chordQualitySuffix.startsWith('m') && !chordQualitySuffix.startsWith('dim')) {
             chordQualitySuffix = 'm' + chordQualitySuffix;
         }
+    } else if (baseRoman === 'vii' && !hasFlat) {
+        // Diatonic vii is the diminished leading-tone triad, not a minor chord
+        chordQualitySuffix = 'dim';
     } else {
         chordQualitySuffix = isMinor ? 'm' : '';
     }

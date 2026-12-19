@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="it">
+<html lang="en">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>StrumPad v1.5.5 — Vintage Chord Machine</title>
+    <title>StrumPad v1.5.7 — Vintage Chord Machine</title>
     
     <!-- Favicon -->
     <link rel="icon" type="image/x-icon" href="favicon.ico">
@@ -34,7 +34,7 @@
     <!-- Header Panel -->
     <header class="bg-panelBg border-2 border-chassisDark rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3 shadow-inner">
         <div class="flex items-center gap-3">
-            <h1 class="text-xl sm:text-2xl font-black uppercase tracking-widest text-amber-950 font-mono">StrumPad <span class="text-xs text-amber-800 font-sans tracking-normal">v1.5.5</span></h1>
+            <h1 class="text-xl sm:text-2xl font-black uppercase tracking-widest text-amber-950 font-mono">StrumPad <span class="text-xs text-amber-800 font-sans tracking-normal">v1.5.7</span></h1>
             <span class="text-[10px] sm:text-xs font-bold uppercase tracking-wider bg-amber-200/80 text-amber-950 border border-amber-400/60 px-2 py-0.5 rounded-md shadow-sm">Vintage Chord Machine</span>
         </div>
 
@@ -173,7 +173,7 @@
                     
                     <!-- ADSR Envelope Generator -->
                     <div class="bg-amber-50/60 p-2.5 rounded-xl border-2 border-chassisDark flex flex-col gap-2">
-                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-700 border-b border-slate-300 pb-1">ADSR Envelope Generator</span>
+                        <span class="text-[10px] font-bold uppercase tracking-wider text-slate-700 border-b border-slate-300 pb-1">ADSR Envelope (One-Shot)</span>
                         
                         <div class="bg-black/90 p-2 rounded-xl border-2 border-chassisDark h-20 relative overflow-hidden shadow-inner flex flex-col justify-between my-0.5">
                             <canvas id="adsr-canvas" class="w-full h-full absolute inset-0"></canvas>
@@ -192,7 +192,7 @@
                                 <span id="lbl-decay" class="text-[8px] font-mono text-slate-700">0.50s</span>
                             </div>
                             <div class="vertical-slider-wrapper">
-                                <span class="text-[9px] font-bold font-mono text-slate-700">S</span>
+                                <span class="text-[9px] font-bold font-mono text-slate-700" title="Sustain level: held for 0.2 s, then the release starts (one-shot)">S</span>
                                 <input type="range" id="slider-sustain" min="0.0" max="1.0" step="0.05" value="0.60" class="v-range">
                                 <span id="lbl-sustain" class="text-[8px] font-mono text-slate-700">60%</span>
                             </div>
@@ -435,6 +435,6 @@
 
 </div>
 
-<script src="app.js?v=1.5.5"></script>
+<script src="app.js?v=1.5.7"></script>
 </body>
 </html>
