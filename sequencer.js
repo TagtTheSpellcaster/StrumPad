@@ -120,13 +120,17 @@
                 style: $('select-style'),
                 matrix: $('matrix-grid'),
                 audioToggle: $('toggle-audio'),
+                chords: $('btn-seq-chords'),
                 drums: $('btn-seq-drums'),
+                arpSpeed: $('slider-speed'),
+                arpSpeedLbl: $('lbl-speed'),
                 bassBtn: $('btn-seq-bass')
             };
 
             this.tempoFactor = 1.0;
             this.meta = null;          // meta of the selected style (when not playing)
             this.playing = false;
+            this.chordsOn = true;
             this.drumsOn = true;
             this.bassOn = true;
             this.kit = null;
@@ -157,6 +161,7 @@
 
             this.bindKnob();
             e.play.addEventListener('click', () => (this.playing ? this.stop() : this.play()));
+            if (e.chords) e.chords.addEventListener('click', () => this.setSection('chords', !this.chordsOn));
             if (e.drums) e.drums.addEventListener('click', () => this.setSection('drums', !this.drumsOn));
             if (e.bassBtn) e.bassBtn.addEventListener('click', () => this.setSection('bass', !this.bassOn));
 
@@ -396,6 +401,11 @@
             this.buildPlan();
             resetProgressionState();
 
+            // The arpeggiator is driven by the sequencer (4 notes per beat): a free-running
+            // arpeggio started by hand before Play is stopped, and its speed slider is locked.
+            if (audio.arpTimer) audio.stopArp();
+            this.lockArpSpeed(true);
+
             const out = this.ensureOutput();
             this.kit = new R.DrumKit(audio.ctx, out);
             this.bass = new R.Bass(audio.ctx, out);
@@ -430,6 +440,8 @@
             this.rafId = null;
             this.timers.forEach(t => clearTimeout(t));
             this.timers.clear();
+
+            this.lockArpSpeed(false);
 
             // Drums and bass are cut at once, including the notes already queued
             if (this.kit) { this.kit.dispose(); this.kit = null; }
@@ -482,6 +494,17 @@
             return this.out.gain;
         }
 
+        // Arp Speed slider: disabled while the sequencer plays
+        lockArpSpeed(locked) {
+            const sl = this.el.arpSpeed;
+            if (!sl) return;
+            sl.disabled = locked;
+            sl.style.opacity = locked ? '0.4' : '';
+            sl.style.cursor = locked ? 'not-allowed' : '';
+            sl.title = locked ? 'Locked while the sequencer plays: the arpeggiator is synchronised (4 notes per beat)' : '';
+            if (this.el.arpSpeedLbl) this.el.arpSpeedLbl.textContent = locked ? 'synced' : sl.value + ' ms';
+        }
+
         currentGenre() { return this.el.genre ? this.el.genre.value : ''; }
         currentStyle() { return this.el.style ? this.el.style.value : ''; }
 
@@ -500,12 +523,18 @@
         }
 
         setSection(which, on) {
-            if (which === 'drums') this.drumsOn = on;
+            if (which === 'chords') this.chordsOn = on;
+            else if (which === 'drums') this.drumsOn = on;
             else this.bassOn = on;
-            const btn = which === 'drums' ? this.el.drums : this.el.bassBtn;
+            const btn = which === 'chords' ? this.el.chords : (which === 'drums' ? this.el.drums : this.el.bassBtn);
             if (btn) {
                 btn.setAttribute('aria-pressed', String(on));
                 btn.classList.toggle('is-on', on);
+            }
+            if (which === 'chords') {
+                // Chords off during playback: silence the chord voices (drone, held notes)
+                if (!on && this.playing && audio.ctx) audio.stopAll();
+                return;
             }
             // notes already queued (at most LOOKAHEAD seconds) are silenced too
             const node = which === 'drums' ? this.kit : this.bass;
@@ -553,6 +582,10 @@
             if (i % R.STEPS_PER_BEAT === 0) this.scheduleChord(bar, i === 0, when, late);
             if (late) return;
 
+            // Arpeggiator: one note on every 16th step, i.e. 4 per beat (16 per 4/4 bar),
+            // locked to the sequencer tempo
+            if (audio.arpMode && this.chordsOn) audio.scheduleArpStep(when);
+
             if (this.drumsOn && this.kit) {
                 plan.drums[i].forEach(h => this.kit.hit(h.voice, when, h.vel));
             }
@@ -575,12 +608,21 @@
             }
             if (late) return;
 
-            if (audio.droneMode || audio.arpMode) {
+            if (audio.arpMode) {
+                // The arpeggio steps are scheduled by scheduleStep(). The note list follows
+                // the chord; the pattern restarts from its first note at every bar.
+                audio.updateArpNotes();
+                if (isBarStart) audio.arpCurrentStep = 0;
+                return;
+            }
+            if (!this.chordsOn) return;
+
+            if (audio.droneMode) {
                 if (!isBarStart) return;
                 const delay = Math.max(0, (when - audio.ctx.currentTime) * 1000);
                 const timer = setTimeout(() => {
                     this.timers.delete(timer);
-                    if (this.playing) audio.strumChord(currentStrumNotes);
+                    if (this.playing && this.chordsOn) audio.strumChord(currentStrumNotes);
                 }, delay);
                 this.timers.add(timer);
             } else if (audio.strumMode) {

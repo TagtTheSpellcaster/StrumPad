@@ -1,6 +1,6 @@
 # StrumPad
 
-[![Version](https://img.shields.io/badge/version-2.4-blue.svg)](https://github.com/TagtTheSpellcaster/StrumPad)
+[![Version](https://img.shields.io/badge/version-2.5-blue.svg)](https://github.com/TagtTheSpellcaster/StrumPad)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://www.gnu.org/licenses/agpl-3.0.html)
 [![JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-F7DF1E.svg)](https://developer.mozilla.org/en-US/docs/Web/JavaScript)
 [![Web Audio API](https://img.shields.io/badge/Web%20Audio%20API-Native-8B5CF6.svg)](https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API)
@@ -8,7 +8,7 @@
 
 **▶ [Launch StrumPad](https://tagtthespellcaster.github.io/StrumPad/)**
 
-**StrumPad v2.4** is a browser-based, vintage-style **chord machine and analog-modeled synthesizer** designed for playing chords, exploring harmonic progressions, and experimenting with sound.
+**StrumPad v2.5** is a browser-based, vintage-style **chord machine and analog-modeled synthesizer** designed for playing chords, exploring harmonic progressions, and experimenting with sound.
 
 Its main purpose is harmonic exploration: select a musical style, choose a progression, establish the key by playing its first chord, and then follow the visual guidance provided by the **Harmonic Progression Assistant**.
 
@@ -74,7 +74,7 @@ When playing through a harmonic progression with **Smooth Voice Leading** enable
 
 ### Configurable Cyclic Arpeggiator Engine
 
-StrumPad v2.4 features a dedicated, continuous **Arpeggiator Engine** that transforms chord voicings into dynamic, repeating pitch patterns.
+StrumPad v2.5 features a dedicated, continuous **Arpeggiator Engine** that transforms chord voicings into dynamic, repeating pitch patterns.
 
 Key parameters include:
 
@@ -246,12 +246,13 @@ Notes:
 
 ## Drums and Bass
 
-Under **Play** there are two switches, **Drums** and **Bass**. Both are on by default and can be switched on and off at any moment, also while the sequence is playing. With both off, the sequencer plays only the chords.
+Under **Play** there are three switches, **Chords**, **Drums** and **Bass**. All are on by default and can be switched on and off at any moment, also while the sequence is playing. With Chords off only drums and bass are heard; the progression keeps advancing (the matrix highlights and the "Selected Chord" label follow it), and chord voices that are sounding, such as a drone, are released. With Drums and Bass off the sequencer plays only the chords.
 
 - **Sound:** everything is synthesised with the Web Audio API (no samples). The kit has kick, snare, side stick, clap, closed/open/pedal hi-hat, ride, three toms, shaker, cowbell, clave and conga. The bass has five timbres (upright, finger, pick, synth, sub), chosen by style.
 - **Patterns:** each of the 62 styles is mapped to one of 24 rhythmic "feels" (rock, pop, hard rock, shuffle, slow blues, swing, Dixieland, country, waltz, ballad, bluegrass train, funk, disco, metal, gallop, doom, gospel, soul ballad, neo-soul, salsa, bossa, samba, reggae, soft). The feels live in `rhythm.js` (`FEELS` and `STYLE_FEEL`) and are written on a 16th-note grid, so they can be edited as text. Swing (triplet feel) is applied to the off-beat 8th where the style requires it.
 - **Variation:** every pattern has one variation, a fill (snare or tom roll) in the last bar of the progression. It is not played in the other bars. Progressions with a single bar have no fill.
 - **Bass line:** it is built bar by bar from the chord of the bar, so it follows the progression. The notes are chord tones (root, third, fifth, sixth, seventh, octave). Where a pattern ends a bar with an approach note and the next chord has a different root, that note is the half step below the next root; if the next root is the same, a chord tone is used. In the salsa feel the bass anticipates the next chord (tumbao). The last bar looks at the first one, so the loop is continuous.
-- **Chord modes:** in plain and Strum mode the chord is struck on every beat. Arpeggiator and Drone are continuous modes, so they are started once per bar.
+- **Chord modes:** in plain and Strum mode the chord is struck on every beat. Drone is a continuous mode and is started once per bar.
+- **Arpeggiator:** while the sequencer plays, the arpeggiator is driven by the sequencer and locked to its tempo: 4 notes per beat, so 16 notes per 4/4 bar (12 in 3/4). The **Arp Speed** slider is disabled and shows "synced"; it is enabled again, with its previous value, when the sequencer stops. The arpeggio follows the chord of each bar and restarts from its first note at every bar, so with patterns whose note list does not divide 16 (for example Up/Down) the last cycle of the bar is cut. Pattern, Octaves and Rate (accents) keep working. An arpeggio started by hand before Play is stopped when Play is pressed.
 - **Levels:** drums and bass follow the master volume but bypass the chord compressor; chords, drums and bass end in a common limiter and a soft clipper, so the sum cannot exceed full scale. The balance is set by `DRUM_LEVEL` and `BASS_LEVEL` in `sequencer.js`.
 - **Timing:** drums, bass and chords are scheduled 50 ms ahead on the Web Audio clock. In tests all drum hits fell on the 16th grid with a deviation below 0.001 ms and chord and drums started at the same time.
