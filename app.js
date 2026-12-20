@@ -911,11 +911,11 @@ const GENRES_DATA = {
         "Folk Ballad": "I - V (vi) - IV (ii) - I (vi)"
     },
     "Blues": {
-        "12-Bar Blues": "I7 - IV7 (ii7) - I7 (vi7) - I7 (V7) - IV7 (ii7) - IV7 (V7) - I7 (vi7) - I7 (IV7) - V7 (bVII7) - IV7 (ii7) - I7 (vi7) - V7 (bVII7)",
+        "12-Bar Blues": "I7 - I7 (IV7) - I7 (vi7) - I7 (V7) - IV7 (ii7) - IV7 (V7) - I7 (vi7) - I7 (IV7) - V7 (bVII7) - IV7 (ii7) - I7 (vi7) - V7 (bVII7)",
         "Quick Change Blues": "I7 - IV7 (ii7) - I7 - I7 - IV7 (ii7) - IV7 - I7 (vi7) - I7 - V7 (bVII7) - IV7 (ii7) - I7 - V7 (bVII7)",
         "8-Bar Blues": "I7 - IV7 (ii7) - I7 - VI7 (IV7) - ii7 (IV7) - V7 (bVII7) - I7 (vi7) - V7",
         "16-Bar Blues": "I7 - I7 (IV7) - IV7 (ii7) - IV7 - I7 (vi7) - I7 - V7 (bVII7) - V7 - IV7 (ii7) - IV7 - I7 (vi7) - I7 - V7 (IV7) - IV7 - I7 - V7 (bVII7)",
-        "Minor Blues": "i7 - i7 (iv7) - iv7 (bVI7) - iv7 - i7 (bVI7) - i7 - V7 (bVII7) - iv7 - i7 - iv7 (bVI7) - i7 - V7 (bVII7)",
+        "Minor Blues": "i7 - i7 (iv7) - i7 - i7 - iv7 (bVI7) - iv7 - i7 (bVI7) - i7 - bVI7 (iv7) - V7 (bVII7) - i7 - V7 (bVII7)",
         "Jazz Blues": "I7 - IV7 (ii7) - I7 (vi7) - VI7 (IV7) - ii7 - V7 (bVII7) - I7 (vi7) - VI7 - ii7 (IV7) - V7 (bVII7) - I7 - V7 (bVII7)"
     },
     "Funk & Disco": {

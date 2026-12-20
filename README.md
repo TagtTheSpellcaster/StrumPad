@@ -1,6 +1,6 @@
 # StrumPad
 
-[![Version](https://img.shields.io/badge/version-2.1-blue.svg)](https://github.com/TagtTheSpellcaster/StrumPad)
+[![Version](https://img.shields.io/badge/version-2.2-blue.svg)](https://github.com/TagtTheSpellcaster/StrumPad)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://www.gnu.org/licenses/agpl-3.0.html)
 [![JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-F7DF1E.svg)](https://developer.mozilla.org/en-US/docs/Web/JavaScript)
 [![Web Audio API](https://img.shields.io/badge/Web%20Audio%20API-Native-8B5CF6.svg)](https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API)
@@ -8,7 +8,7 @@
 
 **▶ [Launch StrumPad](https://tagtthespellcaster.github.io/StrumPad/)**
 
-**StrumPad v2.1** is a browser-based, vintage-style **chord machine and analog-modeled synthesizer** designed for playing chords, exploring harmonic progressions, and experimenting with sound.
+**StrumPad v2.2** is a browser-based, vintage-style **chord machine and analog-modeled synthesizer** designed for playing chords, exploring harmonic progressions, and experimenting with sound.
 
 Its main purpose is harmonic exploration: select a musical style, choose a progression, establish the key by playing its first chord, and then follow the visual guidance provided by the **Harmonic Progression Assistant**.
 
@@ -74,7 +74,7 @@ When playing through a harmonic progression with **Smooth Voice Leading** enable
 
 ### Configurable Cyclic Arpeggiator Engine
 
-StrumPad v2.1 features a dedicated, continuous **Arpeggiator Engine** that transforms chord voicings into dynamic, repeating pitch patterns.
+StrumPad v2.2 features a dedicated, continuous **Arpeggiator Engine** that transforms chord voicings into dynamic, repeating pitch patterns.
 
 Key parameters include:
 
@@ -211,9 +211,9 @@ Notation notes: lowercase numerals are minor chords, `b` lowers a degree by a se
 
 # Chord Sequencer
 
-The **Chord Sequencer** plays the progression selected in the Progression Assistant, **one chord per beat**, and loops until stopped.
+The **Chord Sequencer** plays the progression selected in the Progression Assistant and loops until stopped.
 
-The chords of the style are laid out in order, one per beat, in square cells that look like the matrix buttons (same size, same colour for each chord quality, same LED). The cells are grouped in bars of 4 beats (3 beats for 3/4 styles). A progression with 4 chords fills one bar, the 12 chords of a blues fill three bars, and a progression that is longer than a bar simply continues in the next one. Each beat sounds the chord shown in its cell.
+Each chord of the style lasts **one bar**. A bar is a block of 4 square cells, one per beat (3 cells for 3/4 styles), and every cell of the bar shows the chord, so the chord is heard on every beat. The cells look like the matrix buttons (same size, same colour for each chord quality, same LED). Example, Circle Progression: `I I I I | vi vi vi vi | ii ii ii ii | V V V V`. The 12-bar blues is 12 bars (48 cells): `I I I I | I I I I | I I I I | I I I I | IV IV IV IV | IV IV IV IV | I I I I | I I I I | V V V V | IV IV IV IV | I I I I | V V V V` (the exact chords of each bar are those of the style).
 
 How to use it:
 
@@ -224,9 +224,9 @@ How to use it:
 
 Notes:
 
-- The tempo is in beats per minute, and since there is one chord per beat it is also the chord rate. The typical tempo and meter of each style (for example 3/4 for the Country Waltz) are estimates and can be edited in `GENRE_DEFAULTS` and `STYLE_OVERRIDES` at the top of `sequencer.js`.
-- If the last bar is incomplete (for example the 9 chords of the Romanesca in 4/4), its missing cells are drawn empty and the sequence restarts from the first chord right after the last one.
+- The tempo is in beats per minute; a chord lasts one bar (4 beats, or 3 in 3/4). The typical tempo and meter of each style (for example 3/4 for the Country Waltz) are estimates and can be edited in `GENRE_DEFAULTS` and `STYLE_OVERRIDES` at the top of `sequencer.js`.
+- The sequence restarts from the first bar right after the last one.
 - The sequencer plays through the matrix: chords follow the active performance mode (plain, Strum, Arpeggiator or Drone), **Smooth Voice Leading** and the progression highlights.
-- The tempo is integrated on the Web Audio clock, so tempo changes are continuous. Chord changes are fired by a 10 ms scheduler: in tests the interval between beats deviated by at most about 16 ms from the exact value.
+- The tempo is integrated on the Web Audio clock, so tempo changes are continuous. Beats are fired by a 10 ms scheduler: in tests the interval between beats deviated by at most about 16 ms from the exact value.
 - Play needs the audio switched on, and stops if audio is switched off or if the genre or style is changed.
-- Chords pressed by hand during playback are played on top of the sequence and may leave the progression highlights out of step until the next beat.
+- Chords pressed by hand during playback are played on top of the sequence and may leave the progression highlights out of step until the next bar.

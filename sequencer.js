@@ -6,10 +6,9 @@
  * click on the chord matrix does, so Strum, Arpeggiator, Drone, Smooth Voicing
  * and the progression highlights all keep working as before.
  *
- * Model: one chord per BEAT. The chords of the selected style are laid out in
- * order, one per beat, grouped in bars of 'beats' squares (4 in 4/4, 3 in 3/4).
- * A progression longer than a bar simply continues in the next bar, and the
- * sequence loops from its first chord after the last one.
+ * Model: each chord of the style lasts one bar. A bar has 'beats' squares (4 in
+ * 4/4, 3 in 3/4), each showing the chord, and the chord is struck on every beat.
+ * Bars follow the order of the progression, which loops after the last bar.
  * Timing: tempo is integrated on the Web Audio clock (audio.ctx.currentTime),
  * so tempo changes are continuous and the pace does not depend on timer drift.
  */
@@ -18,7 +17,7 @@
 
     // ------------------------------------------------------------------
     // Typical tempo (BPM) and meter per style.
-    // The sequencer plays one chord per beat, so BPM is also the chord rate.
+    // BPM is the beat rate; a chord lasts one bar.
     // The values are estimates of the typical tempo of each style; the tempo
     // knob (50 - 150 %) slows them down or speeds them up.
     // ------------------------------------------------------------------
@@ -71,6 +70,13 @@
     const TEMPO_MAX = 1.5;   // +50 %
     const TICK_MS = 10;      // scheduler wake-up interval
 
+    // Each chord of the progression lasts one bar: it fills all the beats of that bar
+    function expandBeats(labels, beats) {
+        const out = [];
+        labels.forEach(l => { for (let k = 0; k < beats; k++) out.push(l); });
+        return out;
+    }
+
     function metaFor(genre, style) {
         const base = GENRE_DEFAULTS[genre] || { bpm: 100, beats: 4 };
         return Object.assign({}, base, STYLE_OVERRIDES[genre + '/' + style] || {});
@@ -114,7 +120,7 @@
             this.playing = false;
 
             // Playback snapshot (taken when Play is pressed)
-            this.steps = [];           // one chord name per beat
+            this.steps = [];           // one chord name per bar
             this.beats = 4;            // beats per bar
             this.baseBpm = 100;
             this.beatPos = 0;          // position in beats since Play
@@ -186,12 +192,12 @@
             const ready = this.isReady();
 
             if (ready) {
-                this.renderBars(activeProgressionSteps.map(s => s.main), this.meta.beats, true);
+                this.renderBars(expandBeats(activeProgressionSteps.map(s => s.main), this.meta.beats), this.meta.beats, true);
                 this.setStatus('Key of ' + currentKeyRoot + '. Press Play to start the sequence.');
             } else {
                 // Key unknown yet: show the Roman numerals of the style
                 const degrees = parseProgressionPattern(pattern, 'C').map(s => s.mainDegree);
-                this.renderBars(degrees, this.meta.beats, false);
+                this.renderBars(expandBeats(degrees, this.meta.beats), this.meta.beats, false);
                 this.setStatus('Press the first chord of the progression to set the key.');
             }
 
@@ -201,8 +207,8 @@
             this.updateTempoDisplay();
         }
 
-        // One square per chord (beat), grouped in bars of 'beats' squares.
-        // The squares of an incomplete last bar are drawn empty.
+        // 'labels' holds one entry per BEAT (see expandBeats). Squares are grouped
+        // in bars of 'beats' squares.
         renderBars(labels, beats, isChord) {
             const container = this.el.bars;
             container.innerHTML = '';
@@ -366,7 +372,7 @@
 
             // Snapshot of the progression, then restart the progression tracker so that
             // the chords played by the sequencer walk through it from step 1.
-            this.steps = activeProgressionSteps.map(s => s.main);
+            this.steps = activeProgressionSteps.map(s => s.main);   // one chord per bar
             this.beats = this.meta.beats;
             this.baseBpm = this.meta.bpm;
             resetProgressionState();
@@ -426,21 +432,26 @@
                 // After a stall several beats may have been crossed: walk through every
                 // step (to keep the progression tracker in order) but play only the last chord.
                 for (let b = this.beatCount + 1; b <= beat; b++) {
-                    this.triggerStep(b % this.steps.length, b === beat);
+                    this.triggerStep(b % (this.steps.length * this.beats), b === beat);
                 }
                 this.beatCount = beat;
             }
         }
 
-        triggerStep(index, audible) {
-            const resolved = resolveChord(this.steps[index]);
-            if (!resolved) return;
-            selectChord(resolved.root, resolved.row);
+        // beatIdx counts beats from the start of the progression: bar = beatIdx / beats.
+        // The chord is selected on the first beat of the bar (progression tracker and
+        // voicing advance once per bar) and struck again on every beat.
+        triggerStep(beatIdx, audible) {
+            const bar = Math.floor(beatIdx / this.beats);
+            const beat = beatIdx % this.beats;
+            const name = this.steps[bar];
+            if (beat === 0) {
+                const resolved = resolveChord(name);
+                if (!resolved) return;
+                selectChord(resolved.root, resolved.row);
+            }
             if (audible) audio.strumChord(currentStrumNotes);
-
-            const bar = Math.floor(index / this.beats) + 1;
-            const beat = (index % this.beats) + 1;
-            this.el.now.textContent = 'Bar ' + bar + ' · beat ' + beat + ' · ' + this.steps[index];
+            this.el.now.textContent = 'Bar ' + (bar + 1) + ' · beat ' + (beat + 1) + ' · ' + name;
         }
 
         // Visual playhead, interpolated between scheduler ticks
@@ -448,7 +459,7 @@
             if (!this.playing) return;
             const ahead = Math.max(0, audio.ctx.currentTime - this.lastT);
             const pos = this.beatPos + ahead * this.currentBpm() / 60;
-            this.setActive(Math.floor(pos) % this.steps.length);
+            this.setActive(Math.floor(pos) % (this.steps.length * this.beats));
             this.rafId = requestAnimationFrame(() => this.frame());
         }
     }
