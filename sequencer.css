@@ -1,0 +1,144 @@
+/* ==========================================
+   CHORD SEQUENCER
+   ========================================== */
+
+/* Bars */
+.seq-bar {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    min-height: 72px;
+    padding: 10px 6px 8px;
+    border: 2px solid #8c806e;
+    border-radius: 12px;
+    background-color: rgba(255, 251, 235, 0.7);
+    transition: background-color 0.08s ease, border-color 0.08s ease, box-shadow 0.08s ease;
+}
+
+.seq-bar.is-active {
+    background-color: #fde68a;
+    border-color: #f59e0b;
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.4), 0 0 10px rgba(245, 158, 11, 0.55);
+}
+
+.seq-bar-num {
+    position: absolute;
+    top: 3px;
+    left: 7px;
+    font: 700 9px/1 'Courier New', monospace;
+    color: #78716c;
+}
+
+.seq-bar-chord {
+    font: 700 1.15rem/1 'Courier New', monospace;
+    color: #451a03;
+}
+
+.seq-bar-chord.is-degree {
+    font-style: italic;
+    font-weight: 600;
+    color: #78716c;
+}
+
+/* Beats */
+.seq-beats {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+}
+
+.seq-beat {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background-color: #a8a29e;
+    border: 1px solid #78716c;
+    transition: background-color 0.05s ease, box-shadow 0.05s ease;
+}
+
+.seq-beat:first-child {
+    width: 11px;
+    height: 11px;
+}
+
+.seq-beat.is-active {
+    background-color: #22c55e;
+    border-color: #15803d;
+    box-shadow: 0 0 6px #22c55e;
+}
+
+/* Play / Stop button */
+.seq-play {
+    min-width: 128px;
+    padding: 12px 20px;
+    border: 2px solid #5a3825;
+    border-radius: 12px;
+    background-color: #b45309;
+    color: #ffffff;
+    font: 700 0.9rem/1 'Courier New', monospace;
+    letter-spacing: 0.05em;
+    cursor: pointer;
+    box-shadow: 0 4px 0 rgba(0, 0, 0, 0.3), 0 5px 6px rgba(0, 0, 0, 0.2);
+    transition: transform 0.05s ease, box-shadow 0.05s ease, background-color 0.1s ease;
+}
+
+.seq-play:hover:not(:disabled) {
+    background-color: #92400e;
+}
+
+.seq-play:active:not(:disabled) {
+    transform: translateY(3px);
+    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.3);
+}
+
+.seq-play.is-playing {
+    background-color: #991b1b;
+    transform: translateY(3px);
+    box-shadow: 0 1px 0 rgba(0, 0, 0, 0.3), inset 0 2px 4px rgba(0, 0, 0, 0.3);
+}
+
+.seq-play:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+}
+
+.seq-play:focus-visible,
+.seq-knob:focus-visible {
+    outline: 3px solid #f59e0b;
+    outline-offset: 2px;
+}
+
+/* Tempo knob */
+.seq-knob {
+    position: relative;
+    width: 72px;
+    height: 72px;
+    border-radius: 50%;
+    border: 3px solid #5a3825;
+    background: radial-gradient(circle at 35% 30%, #f5e9d3, #b7a98f 70%, #8c806e);
+    box-shadow: 0 4px 0 rgba(0, 0, 0, 0.25), 0 6px 8px rgba(0, 0, 0, 0.25), inset 0 2px 4px rgba(255, 255, 255, 0.5);
+    cursor: ns-resize;
+    touch-action: none;
+    user-select: none;
+    -webkit-user-select: none;
+}
+
+.seq-knob-dial {
+    position: absolute;
+    inset: 0;
+    transform: rotate(0deg);
+}
+
+.seq-knob-pointer {
+    position: absolute;
+    top: 6px;
+    left: 50%;
+    width: 4px;
+    height: 20px;
+    margin-left: -2px;
+    border-radius: 2px;
+    background-color: #451a03;
+}
