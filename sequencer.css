@@ -1,72 +1,119 @@
 /* ==========================================
    CHORD SEQUENCER
+   One square per chord (beat), same shape and look as the matrix buttons.
+   The colour of each square comes from the matrix row classes (.row-maj, ...)
+   in styles.css, so a chord has the same colour here and on the matrix.
    ========================================== */
 
-/* Bars */
+/* Bar = group of beats */
 .seq-bar {
-    position: relative;
     display: flex;
     flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 8px;
-    min-height: 72px;
-    padding: 10px 6px 8px;
+    gap: 5px;
+    padding: 5px 8px 11px;
     border: 2px solid #8c806e;
     border-radius: 12px;
-    background-color: rgba(255, 251, 235, 0.7);
+    background-color: rgba(255, 251, 235, 0.55);
     transition: background-color 0.08s ease, border-color 0.08s ease, box-shadow 0.08s ease;
 }
 
 .seq-bar.is-active {
-    background-color: #fde68a;
     border-color: #f59e0b;
-    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.4), 0 0 10px rgba(245, 158, 11, 0.55);
+    background-color: rgba(253, 230, 138, 0.55);
+    box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.35), 0 0 10px rgba(245, 158, 11, 0.45);
 }
 
 .seq-bar-num {
-    position: absolute;
-    top: 3px;
-    left: 7px;
     font: 700 9px/1 'Courier New', monospace;
     color: #78716c;
 }
 
-.seq-bar-chord {
-    font: 700 1.15rem/1 'Courier New', monospace;
-    color: #451a03;
+.seq-bar-beats {
+    display: flex;
+    gap: 6px;
 }
 
-.seq-bar-chord.is-degree {
-    font-style: italic;
-    font-weight: 600;
+/* Beat square: same geometry as .matrix-btn (42 x 42, 6px radius, 2px border, 3D edge) */
+.seq-beat {
+    position: relative;
+    box-sizing: border-box;
+    width: 42px;
+    height: 42px;
+    min-width: 42px;
+    min-height: 42px;
+    border-width: 2px;
+    border-style: solid;
+    border-radius: 6px;
+    font-family: monospace;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding-bottom: 4px;
+    flex-shrink: 0;
+    box-shadow:
+        0 4px 0 rgba(0, 0, 0, 0.25),
+        0 5px 6px rgba(0, 0, 0, 0.20);
+    pointer-events: none;
+    transition: transform 0.05s ease, box-shadow 0.05s ease;
+}
+
+/* Colour is set by the .row-* class; these cover the cases without one */
+.seq-beat.is-degree {
+    background-color: #f1ece0;
+    border-color: #a8a29e;
     color: #78716c;
 }
 
-/* Beats */
-.seq-beats {
-    display: flex;
-    align-items: center;
-    gap: 7px;
+.seq-beat.is-degree .seq-beat-label {
+    font-style: italic;
+    font-weight: 600;
 }
 
-.seq-beat {
+.seq-beat.is-empty {
+    background-color: transparent;
+    border-style: dashed;
+    border-color: rgba(140, 128, 110, 0.45);
+    box-shadow: none;
+}
+
+/* Chord name, scaled down for long names so it stays inside the square */
+.seq-beat-label {
+    font-size: 0.8rem;
+    line-height: 1;
+    white-space: nowrap;
+}
+.seq-beat-label.is-md { font-size: 0.68rem; }
+.seq-beat-label.is-sm { font-size: 0.56rem; }
+
+/* LED, same as the matrix buttons */
+.seq-beat-led {
+    position: absolute;
+    bottom: 3px;
+    left: 50%;
+    transform: translateX(-50%);
     width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    background-color: #a8a29e;
-    border: 1px solid #78716c;
-    transition: background-color 0.05s ease, box-shadow 0.05s ease;
+    height: 3px;
+    border-radius: 1px;
+    background-color: rgba(0, 0, 0, 0.18);
+    transition: background-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.seq-beat:first-child {
-    width: 11px;
-    height: 11px;
+.seq-beat.is-empty .seq-beat-led {
+    display: none;
 }
 
-.seq-beat.is-active {
+/* Playing beat: pressed look, green LED (same as an active matrix button) */
+.seq-beat.active {
+    transform: translateY(3px);
+    box-shadow:
+        0 1px 0 rgba(0, 0, 0, 0.25),
+        inset 0 2px 4px rgba(0, 0, 0, 0.20);
+    border-color: #334155 !important;
+}
+
+.seq-beat.active .seq-beat-led {
     background-color: #22c55e;
-    border-color: #15803d;
     box-shadow: 0 0 6px #22c55e;
 }
 

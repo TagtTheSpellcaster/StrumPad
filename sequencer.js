@@ -6,7 +6,10 @@
  * click on the chord matrix does, so Strum, Arpeggiator, Drone, Smooth Voicing
  * and the progression highlights all keep working as before.
  *
- * Model: one chord per bar, bars divided into beats, the sequence loops.
+ * Model: one chord per BEAT. The chords of the selected style are laid out in
+ * order, one per beat, grouped in bars of 'beats' squares (4 in 4/4, 3 in 3/4).
+ * A progression longer than a bar simply continues in the next bar, and the
+ * sequence loops from its first chord after the last one.
  * Timing: tempo is integrated on the Web Audio clock (audio.ctx.currentTime),
  * so tempo changes are continuous and the pace does not depend on timer drift.
  */
@@ -15,11 +18,12 @@
 
     // ------------------------------------------------------------------
     // Typical tempo (BPM) and meter per style.
-    // One chord = one bar, so the values are tuned for a natural chord-change
-    // pace (about 1.5 - 3 s per chord). They are editable estimates.
+    // The sequencer plays one chord per beat, so BPM is also the chord rate.
+    // The values are estimates of the typical tempo of each style; the tempo
+    // knob (50 - 150 %) slows them down or speeds them up.
     // ------------------------------------------------------------------
     const GENRE_DEFAULTS = {
-        'Classical & Traditional': { bpm: 80,  beats: 4 },
+        'Classical & Traditional': { bpm: 72,  beats: 4 },
         'Jazz & Dixieland':        { bpm: 120, beats: 4 },
         'Pop & Rock':              { bpm: 110, beats: 4 },
         'Country & Folk':          { bpm: 100, beats: 4 },
@@ -32,8 +36,8 @@
     };
 
     const STYLE_OVERRIDES = {
-        'Classical & Traditional/Pachelbel':         { bpm: 100 },
-        'Classical & Traditional/Romanesca':         { bpm: 90 },
+        'Classical & Traditional/Pachelbel':         { bpm: 60 },
+        'Classical & Traditional/Romanesca':         { bpm: 80 },
         'Classical & Traditional/Diminished Cadence': { bpm: 72 },
         'Jazz & Dixieland/Dixieland Loop':           { bpm: 150 },
         'Jazz & Dixieland/Rhythm Changes':           { bpm: 140 },
@@ -110,20 +114,21 @@
             this.playing = false;
 
             // Playback snapshot (taken when Play is pressed)
-            this.steps = [];
-            this.beats = 4;
+            this.steps = [];           // one chord name per beat
+            this.beats = 4;            // beats per bar
             this.baseBpm = 100;
-            this.beatPos = 0;
-            this.barCount = 0;
+            this.beatPos = 0;          // position in beats since Play
+            this.beatCount = 0;        // index of the last beat already fired
             this.lastT = 0;
             this.tickTimer = null;
             this.rafId = null;
 
-            // Rendered bar elements
+            // Rendered elements
             this.barEls = [];
-            this.beatEls = [];
+            this.cellEls = [];         // one square per chord (beat)
+            this.groupSize = 4;
+            this.activeCell = -1;
             this.activeBar = -1;
-            this.activeBeat = -1;
         }
 
         init() {
@@ -196,62 +201,82 @@
             this.updateTempoDisplay();
         }
 
+        // One square per chord (beat), grouped in bars of 'beats' squares.
+        // The squares of an incomplete last bar are drawn empty.
         renderBars(labels, beats, isChord) {
             const container = this.el.bars;
             container.innerHTML = '';
             this.barEls = [];
-            this.beatEls = [];
+            this.cellEls = [];
+            this.groupSize = beats;
+            this.activeCell = -1;
             this.activeBar = -1;
-            this.activeBeat = -1;
 
-            labels.forEach((label, i) => {
+            for (let start = 0; start < labels.length; start += beats) {
                 const bar = document.createElement('div');
                 bar.className = 'seq-bar';
 
                 const num = document.createElement('span');
                 num.className = 'seq-bar-num';
-                num.textContent = String(i + 1);
+                num.textContent = String(start / beats + 1);
                 bar.appendChild(num);
 
-                const chord = document.createElement('div');
-                chord.className = 'seq-bar-chord' + (isChord ? '' : ' is-degree');
-                chord.textContent = label;
-                bar.appendChild(chord);
+                const row = document.createElement('div');
+                row.className = 'seq-bar-beats';
 
-                const beatsWrap = document.createElement('div');
-                beatsWrap.className = 'seq-beats';
-                const dots = [];
-                for (let b = 0; b < beats; b++) {
-                    const dot = document.createElement('span');
-                    dot.className = 'seq-beat';
-                    beatsWrap.appendChild(dot);
-                    dots.push(dot);
+                for (let k = 0; k < beats; k++) {
+                    const idx = start + k;
+                    const cell = document.createElement('div');
+
+                    if (idx < labels.length) {
+                        const label = labels[idx];
+                        cell.className = 'seq-beat';
+
+                        const resolved = isChord ? resolveChord(label) : null;
+                        // Same pastel colour as the matrix button of that chord quality
+                        cell.classList.add(resolved ? resolved.row.btnClass : 'is-degree');
+
+                        const text = document.createElement('span');
+                        text.className = 'seq-beat-label' + (label.length >= 5 ? ' is-sm' : label.length === 4 ? ' is-md' : '');
+                        text.textContent = label;
+                        cell.appendChild(text);
+
+                        const led = document.createElement('span');
+                        led.className = 'seq-beat-led';
+                        cell.appendChild(led);
+
+                        cell.title = 'Beat ' + (idx + 1) + ': ' + label;
+                        this.cellEls[idx] = cell;
+                    } else {
+                        cell.className = 'seq-beat is-empty';
+                        cell.setAttribute('aria-hidden', 'true');
+                    }
+                    row.appendChild(cell);
                 }
-                bar.appendChild(beatsWrap);
 
+                bar.appendChild(row);
                 container.appendChild(bar);
                 this.barEls.push(bar);
-                this.beatEls.push(dots);
-            });
+            }
         }
 
-        setActive(barIdx, beatIdx) {
-            if (barIdx !== this.activeBar) {
-                if (this.barEls[this.activeBar]) this.barEls[this.activeBar].classList.remove('is-active');
-                if (this.barEls[barIdx]) this.barEls[barIdx].classList.add('is-active');
-            }
-            if (barIdx !== this.activeBar || beatIdx !== this.activeBeat) {
-                const prev = this.beatEls[this.activeBar];
-                if (prev && prev[this.activeBeat]) prev[this.activeBeat].classList.remove('is-active');
-                const cur = this.beatEls[barIdx];
-                if (cur && cur[beatIdx]) cur[beatIdx].classList.add('is-active');
-            }
+        setActive(idx) {
+            if (idx === this.activeCell) return;
+
+            if (this.cellEls[this.activeCell]) this.cellEls[this.activeCell].classList.remove('active');
+            if (this.barEls[this.activeBar]) this.barEls[this.activeBar].classList.remove('is-active');
+
+            const cell = this.cellEls[idx];
+            const barIdx = cell ? Math.floor(idx / this.groupSize) : -1;
+            if (cell) cell.classList.add('active');
+            if (this.barEls[barIdx]) this.barEls[barIdx].classList.add('is-active');
+
+            this.activeCell = cell ? idx : -1;
             this.activeBar = barIdx;
-            this.activeBeat = beatIdx;
         }
 
         clearActive() {
-            this.setActive(-1, -1);
+            this.setActive(-1);
         }
 
         setStatus(text) {
@@ -347,7 +372,7 @@
             resetProgressionState();
 
             this.playing = true;
-            this.barCount = 0;
+            this.beatCount = 0;
             this.beatPos = 0;
             this.lastT = audio.ctx.currentTime;
 
@@ -356,7 +381,7 @@
             this.el.play.setAttribute('aria-pressed', 'true');
             this.setStatus('Playing.');
 
-            this.triggerBar(0, true);
+            this.triggerStep(0, true);
 
             this.tickTimer = setInterval(() => this.tick(), TICK_MS);
             this.rafId = requestAnimationFrame(() => this.frame());
@@ -383,7 +408,7 @@
             this.refresh();
         }
 
-        // Integrates the tempo on the audio clock and fires the chord at each bar line
+        // Integrates the tempo on the audio clock and fires one chord at every beat
         tick() {
             if (!audio.audioActive || !audio.ctx) {
                 this.stop();
@@ -395,24 +420,27 @@
             if (dt <= 0) return;
 
             this.beatPos += dt * this.currentBpm() / 60;
-            const bar = Math.floor(this.beatPos / this.beats);
+            const beat = Math.floor(this.beatPos);
 
-            if (bar > this.barCount) {
-                // After a stall several bar lines may have been crossed: walk through every
+            if (beat > this.beatCount) {
+                // After a stall several beats may have been crossed: walk through every
                 // step (to keep the progression tracker in order) but play only the last chord.
-                for (let b = this.barCount + 1; b <= bar; b++) {
-                    this.triggerBar(b % this.steps.length, b === bar);
+                for (let b = this.beatCount + 1; b <= beat; b++) {
+                    this.triggerStep(b % this.steps.length, b === beat);
                 }
-                this.barCount = bar;
+                this.beatCount = beat;
             }
         }
 
-        triggerBar(index, audible) {
+        triggerStep(index, audible) {
             const resolved = resolveChord(this.steps[index]);
             if (!resolved) return;
             selectChord(resolved.root, resolved.row);
             if (audible) audio.strumChord(currentStrumNotes);
-            this.el.now.textContent = 'Bar ' + (index + 1) + '/' + this.steps.length + ' · ' + this.steps[index];
+
+            const bar = Math.floor(index / this.beats) + 1;
+            const beat = (index % this.beats) + 1;
+            this.el.now.textContent = 'Bar ' + bar + ' · beat ' + beat + ' · ' + this.steps[index];
         }
 
         // Visual playhead, interpolated between scheduler ticks
@@ -420,9 +448,7 @@
             if (!this.playing) return;
             const ahead = Math.max(0, audio.ctx.currentTime - this.lastT);
             const pos = this.beatPos + ahead * this.currentBpm() / 60;
-            const bar = Math.floor(pos / this.beats);
-            const beat = Math.min(this.beats - 1, Math.floor(pos - bar * this.beats));
-            this.setActive(bar % this.steps.length, beat);
+            this.setActive(Math.floor(pos) % this.steps.length);
             this.rafId = requestAnimationFrame(() => this.frame());
         }
     }
