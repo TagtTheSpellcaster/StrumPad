@@ -564,27 +564,32 @@
 
             for (;;) {
                 const s = this.nextStep;
-                const pos = s / R.STEPS_PER_BEAT + R.stepOffset(feel, s % this.stepsPerBar);
-                if (pos > horizon) break;
+                // 'straight' = position on the plain 16th grid (chords and arpeggio, never swung);
+                // 'pos' = position with the swing of the feel (drums and bass only). The swing
+                // only delays a step, so the loop is driven by the straight position.
+                const straight = s / R.STEPS_PER_BEAT;
+                if (straight > horizon) break;
+                const pos = straight + R.stepOffset(feel, s % this.stepsPerBar);
+                const whenStraight = now + (straight - this.beatPos) * 60 / bpm;
                 const when = now + (pos - this.beatPos) * 60 / bpm;
-                this.scheduleStep(s, when, when < now - LATE_SEC);
+                this.scheduleStep(s, when, whenStraight, whenStraight < now - LATE_SEC);
                 this.nextStep++;
             }
         }
 
         // 'late' = the step is already in the past (the page was stalled): the chord is still
         // selected, so that the progression tracker stays in order, but nothing is played.
-        scheduleStep(s, when, late) {
+        scheduleStep(s, when, whenStraight, late) {
             const i = s % this.stepsPerBar;
             const bar = Math.floor(s / this.stepsPerBar) % this.steps.length;
             const plan = this.plan[bar];
 
-            if (i % R.STEPS_PER_BEAT === 0) this.scheduleChord(bar, i === 0, when, late);
+            if (i % R.STEPS_PER_BEAT === 0) this.scheduleChord(bar, i === 0, whenStraight, late);
             if (late) return;
 
             // Arpeggiator: one note on every 16th step, i.e. 4 per beat (16 per 4/4 bar),
-            // locked to the sequencer tempo
-            if (audio.arpMode && this.chordsOn) audio.scheduleArpStep(when);
+            // locked to the sequencer tempo. Always straight: the swing of the feel is not applied.
+            if (audio.arpMode && this.chordsOn) audio.scheduleArpStep(whenStraight);
 
             if (this.drumsOn && this.kit) {
                 plan.drums[i].forEach(h => this.kit.hit(h.voice, when, h.vel));
