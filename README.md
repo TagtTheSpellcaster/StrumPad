@@ -1,6 +1,6 @@
 # StrumPad
 
-[![Version](https://img.shields.io/badge/version-2.3-blue.svg)](https://github.com/TagtTheSpellcaster/StrumPad)
+[![Version](https://img.shields.io/badge/version-2.4-blue.svg)](https://github.com/TagtTheSpellcaster/StrumPad)
 [![License](https://img.shields.io/badge/license-AGPL--3.0-blue.svg)](https://www.gnu.org/licenses/agpl-3.0.html)
 [![JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-F7DF1E.svg)](https://developer.mozilla.org/en-US/docs/Web/JavaScript)
 [![Web Audio API](https://img.shields.io/badge/Web%20Audio%20API-Native-8B5CF6.svg)](https://developer.mozilla.org/en-US/docs/Web/API/Web_Audio_API)
@@ -8,7 +8,7 @@
 
 **▶ [Launch StrumPad](https://tagtthespellcaster.github.io/StrumPad/)**
 
-**StrumPad v2.3** is a browser-based, vintage-style **chord machine and analog-modeled synthesizer** designed for playing chords, exploring harmonic progressions, and experimenting with sound.
+**StrumPad v2.4** is a browser-based, vintage-style **chord machine and analog-modeled synthesizer** designed for playing chords, exploring harmonic progressions, and experimenting with sound.
 
 Its main purpose is harmonic exploration: select a musical style, choose a progression, establish the key by playing its first chord, and then follow the visual guidance provided by the **Harmonic Progression Assistant**.
 
@@ -74,7 +74,7 @@ When playing through a harmonic progression with **Smooth Voice Leading** enable
 
 ### Configurable Cyclic Arpeggiator Engine
 
-StrumPad v2.3 features a dedicated, continuous **Arpeggiator Engine** that transforms chord voicings into dynamic, repeating pitch patterns.
+StrumPad v2.4 features a dedicated, continuous **Arpeggiator Engine** that transforms chord voicings into dynamic, repeating pitch patterns.
 
 Key parameters include:
 
@@ -159,7 +159,20 @@ StrumPad includes eight predefined instrument-style presets:
 - **PAD**
 - **LEAD**
 
-Selecting a preset automatically updates the synthesis parameters, envelope, filter settings, and octave offsets to match the selected instrument configuration.
+Selecting a preset automatically updates the synthesis parameters, envelope, filter settings, octave offset and the **second oscillator** (waveform, detune and mix) to match the selected instrument configuration. The Osc 2 values are part of each preset, so the presets no longer share the same second oscillator:
+
+| Preset | Osc 1 | Osc 2 | Detune | Osc 2 mix |
+|---|---|---|---|---|
+| PIANO | triangle | square | +2 cents | 25% |
+| GUITAR | sawtooth | square | +4 cents | 30% |
+| BASS | sawtooth | square | 0 | 50% |
+| ORGAN | square | sine | 0 | 60% |
+| STRINGS | sawtooth | sawtooth | +14 cents | 100% |
+| BRASS | sawtooth | sawtooth | +6 cents | 70% |
+| PAD | triangle | triangle | -10 cents | 100% |
+| LEAD | sawtooth | square | +7 cents | 50% |
+
+The values are defined in `SYNTH_PRESETS` (`osc2Waveform`, `osc2Detune`, `osc2Mix`) and can be edited there. After loading a preset the Osc 2 controls can still be changed by hand.
 
 ---
 

@@ -724,6 +724,7 @@ class AdsrCanvasRenderer {
 }
 
 // 8 Sound Presets Definitions
+// osc2Waveform / osc2Detune (cents) / osc2Mix (%) set the second oscillator of each preset
 const SYNTH_PRESETS = {
     PIANO: {
         waveform: 'triangle',
@@ -738,7 +739,10 @@ const SYNTH_PRESETS = {
         lfoDepth: 0,
         vibrato: false,
         tremolo: false,
-        octaveOffset: 0
+        octaveOffset: 0,
+        osc2Waveform: 'square',
+        osc2Detune: 2,
+        osc2Mix: 25
     },
     GUITAR: {
         waveform: 'sawtooth',
@@ -753,7 +757,10 @@ const SYNTH_PRESETS = {
         lfoDepth: 0,
         vibrato: false,
         tremolo: false,
-        octaveOffset: 0
+        octaveOffset: 0,
+        osc2Waveform: 'square',
+        osc2Detune: 4,
+        osc2Mix: 30
     },
     BASS: {
         waveform: 'sawtooth',
@@ -768,7 +775,10 @@ const SYNTH_PRESETS = {
         lfoDepth: 0,
         vibrato: false,
         tremolo: false,
-        octaveOffset: -12
+        octaveOffset: -12,
+        osc2Waveform: 'square',
+        osc2Detune: 0,
+        osc2Mix: 50
     },
     ORGAN: {
         waveform: 'square',
@@ -783,7 +793,10 @@ const SYNTH_PRESETS = {
         lfoDepth: 0,
         vibrato: false,
         tremolo: false,
-        octaveOffset: 0
+        octaveOffset: 0,
+        osc2Waveform: 'sine',
+        osc2Detune: 0,
+        osc2Mix: 60
     },
     STRINGS: {
         waveform: 'sawtooth',
@@ -798,7 +811,10 @@ const SYNTH_PRESETS = {
         lfoDepth: 25,
         vibrato: true,
         tremolo: false,
-        octaveOffset: 0
+        octaveOffset: 0,
+        osc2Waveform: 'sawtooth',
+        osc2Detune: 14,
+        osc2Mix: 100
     },
     BRASS: {
         waveform: 'sawtooth',
@@ -813,7 +829,10 @@ const SYNTH_PRESETS = {
         lfoDepth: 8,
         vibrato: true,
         tremolo: false,
-        octaveOffset: 0
+        octaveOffset: 0,
+        osc2Waveform: 'sawtooth',
+        osc2Detune: 6,
+        osc2Mix: 70
     },
     PAD: {
         waveform: 'triangle',
@@ -828,7 +847,10 @@ const SYNTH_PRESETS = {
         lfoDepth: 6,
         vibrato: true,
         tremolo: false,
-        octaveOffset: 0
+        octaveOffset: 0,
+        osc2Waveform: 'triangle',
+        osc2Detune: -10,
+        osc2Mix: 100
     },
     LEAD: {
         waveform: 'sawtooth',
@@ -843,7 +865,10 @@ const SYNTH_PRESETS = {
         lfoDepth: 12,
         vibrato: true,
         tremolo: false,
-        octaveOffset: 0
+        octaveOffset: 0,
+        osc2Waveform: 'square',
+        osc2Detune: 7,
+        osc2Mix: 50
     }
 };
 
@@ -1737,6 +1762,15 @@ window.addEventListener('DOMContentLoaded', () => {
         if (lblOctave) lblOctave.textContent = presetOctave > 0 ? `+${presetOctave}` : `${presetOctave}`;
         
         updateFilters();
+
+        // Second oscillator: each preset defines its own waveform, detune and mix
+        if (preset.osc2Waveform) {
+            const osc2Radio = document.querySelector(`input[name="osc2-waveform"][value="${preset.osc2Waveform}"]`);
+            if (osc2Radio) osc2Radio.checked = true;
+            sliderOsc2Detune.value = preset.osc2Detune;
+            sliderOsc2Mix.value = preset.osc2Mix;
+            updateOsc2();
+        }
 
         slAttack.value = preset.attack;
         slDecay.value = preset.decay;
