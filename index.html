@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>StrumPad v2.2 — Vintage Chord Machine</title>
+    <title>StrumPad v2.3 — Vintage Chord Machine</title>
     
     <!-- Favicon -->
     <link rel="icon" type="image/x-icon" href="favicon.ico">
@@ -25,7 +25,7 @@
         }
     </script>
     <link rel="stylesheet" href="styles.css">
-    <link rel="stylesheet" href="sequencer.css?v=2.2">
+    <link rel="stylesheet" href="sequencer.css?v=2.3">
 </head>
 <body class="bg-slate-900 min-h-screen p-2 sm:p-4 md:p-6 flex items-center justify-center">
 
@@ -35,7 +35,7 @@
     <!-- Header Panel -->
     <header class="bg-panelBg border-2 border-chassisDark rounded-2xl p-3 flex flex-wrap items-center justify-between gap-3 shadow-inner">
         <div class="flex items-center gap-3">
-            <h1 class="text-xl sm:text-2xl font-black uppercase tracking-widest text-amber-950 font-mono">StrumPad <span class="text-xs text-amber-800 font-sans tracking-normal">v2.2</span></h1>
+            <h1 class="text-xl sm:text-2xl font-black uppercase tracking-widest text-amber-950 font-mono">StrumPad <span class="text-xs text-amber-800 font-sans tracking-normal">v2.3</span></h1>
             <span class="text-[10px] sm:text-xs font-bold uppercase tracking-wider bg-amber-200/80 text-amber-950 border border-amber-400/60 px-2 py-0.5 rounded-md shadow-sm">Vintage Chord Machine</span>
         </div>
 
@@ -441,7 +441,13 @@
 
             <!-- Transport + tempo knob -->
             <div class="lg:w-56 flex flex-row lg:flex-col items-center justify-around gap-4 bg-amber-50/60 border-2 border-chassisDark rounded-xl p-3">
-                <button id="btn-seq-play" type="button" class="seq-play" aria-pressed="false" disabled>&#9654; Play</button>
+                <div class="flex flex-col items-center gap-2">
+                    <button id="btn-seq-play" type="button" class="seq-play" aria-pressed="false" disabled>&#9654; Play</button>
+                    <div class="flex gap-2" role="group" aria-label="Rhythm section">
+                        <button id="btn-seq-drums" type="button" class="seq-toggle is-on" aria-pressed="true" title="Drums on/off">Drums</button>
+                        <button id="btn-seq-bass" type="button" class="seq-toggle is-on" aria-pressed="true" title="Bass on/off">Bass</button>
+                    </div>
+                </div>
 
                 <div class="flex flex-col items-center gap-1.5">
                     <span class="text-[10px] font-bold uppercase tracking-wider text-slate-600">Tempo</span>
@@ -469,7 +475,8 @@
 
 </div>
 
-<script src="app.js?v=2.2"></script>
-<script src="sequencer.js?v=2.2"></script>
+<script src="app.js?v=2.3"></script>
+<script src="rhythm.js?v=2.3"></script>
+<script src="sequencer.js?v=2.3"></script>
 </body>
 </html>

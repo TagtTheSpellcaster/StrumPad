@@ -189,3 +189,25 @@
     border-radius: 2px;
     background-color: #451a03;
 }
+
+/* Drums / Bass on-off switches */
+.seq-toggle {
+    min-width: 3.4rem;
+    padding: 0.3rem 0.6rem;
+    font: 700 0.68rem ui-monospace, SFMono-Regular, Menlo, monospace;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: #78716c;
+    background: #e7e0d3;
+    border: 2px solid #a8a29e;
+    border-radius: 6px;
+    box-shadow: 0 2px 0 rgba(0, 0, 0, 0.2);
+    cursor: pointer;
+}
+.seq-toggle.is-on {
+    color: #fff7ed;
+    background: #78350f;
+    border-color: #451a03;
+}
+.seq-toggle:active { transform: translateY(1px); box-shadow: 0 1px 0 rgba(0, 0, 0, 0.2); }
+.seq-toggle:focus-visible { outline: 3px solid #f59e0b; outline-offset: 2px; }

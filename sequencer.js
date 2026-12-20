@@ -6,6 +6,7 @@
  * click on the chord matrix does, so Strum, Arpeggiator, Drone, Smooth Voicing
  * and the progression highlights all keep working as before.
  *
+ * Rhythm section: rhythm.js (drums and bass, both switchable).
  * Model: each chord of the style lasts one bar. A bar has 'beats' squares (4 in
  * 4/4, 3 in 3/4), each showing the chord, and the chord is struck on every beat.
  * Bars follow the order of the progression, which loops after the last bar.
@@ -68,7 +69,13 @@
 
     const TEMPO_MIN = 0.5;   // -50 %
     const TEMPO_MAX = 1.5;   // +50 %
-    const TICK_MS = 10;      // scheduler wake-up interval
+    const TICK_MS = 10;       // scheduler wake-up interval
+    const LOOKAHEAD = 0.05;   // seconds scheduled in advance on the audio clock
+    const START_DELAY = 0.08; // delay between Play and the first beat
+    const LATE_SEC = 0.03;    // steps older than this (page stalled) are skipped
+    const R = window.StrumpadRhythm;
+    const DRUM_LEVEL = 2.0;   // bus gains of the rhythm section (balance against the chords)
+    const BASS_LEVEL = 0.8;
 
     // Each chord of the progression lasts one bar: it fills all the beats of that bar
     function expandBeats(labels, beats) {
@@ -112,12 +119,19 @@
                 genre: $('select-genre'),
                 style: $('select-style'),
                 matrix: $('matrix-grid'),
-                audioToggle: $('toggle-audio')
+                audioToggle: $('toggle-audio'),
+                drums: $('btn-seq-drums'),
+                bassBtn: $('btn-seq-bass')
             };
 
             this.tempoFactor = 1.0;
             this.meta = null;          // meta of the selected style (when not playing)
             this.playing = false;
+            this.drumsOn = true;
+            this.bassOn = true;
+            this.kit = null;
+            this.bass = null;
+            this.timers = new Set();
 
             // Playback snapshot (taken when Play is pressed)
             this.steps = [];           // one chord name per bar
@@ -143,6 +157,8 @@
 
             this.bindKnob();
             e.play.addEventListener('click', () => (this.playing ? this.stop() : this.play()));
+            if (e.drums) e.drums.addEventListener('click', () => this.setSection('drums', !this.drumsOn));
+            if (e.bassBtn) e.bassBtn.addEventListener('click', () => this.setSection('bass', !this.bassOn));
 
             const onSelection = () => {
                 if (this.playing) this.stop();
@@ -375,20 +391,31 @@
             this.steps = activeProgressionSteps.map(s => s.main);   // one chord per bar
             this.beats = this.meta.beats;
             this.baseBpm = this.meta.bpm;
+            this.stepsPerBar = this.beats * R.STEPS_PER_BEAT;
+            this.feelId = R.feelIdFor(this.currentGenre(), this.currentStyle());
+            this.buildPlan();
             resetProgressionState();
 
+            const out = this.ensureOutput();
+            this.kit = new R.DrumKit(audio.ctx, out);
+            this.bass = new R.Bass(audio.ctx, out);
+            this.kit.bus.gain.value = this.drumsOn ? DRUM_LEVEL : 0;
+            this.bass.bus.gain.value = this.bassOn ? BASS_LEVEL : 0;
+
             this.playing = true;
-            this.beatCount = 0;
-            this.beatPos = 0;
+            this.nextStep = 0;                 // next 16th-note step to schedule
             this.lastT = audio.ctx.currentTime;
+            // position 0 is reached START_DELAY seconds from now
+            this.beatPos = -START_DELAY * this.currentBpm() / 60;
+            this.shownBeat = -1;
+            this.timers = new Set();
 
             this.el.play.textContent = '■ Stop';
             this.el.play.classList.add('is-playing');
             this.el.play.setAttribute('aria-pressed', 'true');
             this.setStatus('Playing.');
 
-            this.triggerStep(0, true);
-
+            this.tick();
             this.tickTimer = setInterval(() => this.tick(), TICK_MS);
             this.rafId = requestAnimationFrame(() => this.frame());
         }
@@ -401,6 +428,12 @@
             this.tickTimer = null;
             if (this.rafId !== null) cancelAnimationFrame(this.rafId);
             this.rafId = null;
+            this.timers.forEach(t => clearTimeout(t));
+            this.timers.clear();
+
+            // Drums and bass are cut at once, including the notes already queued
+            if (this.kit) { this.kit.dispose(); this.kit = null; }
+            if (this.bass) { this.bass.dispose(); this.bass = null; }
 
             // The arpeggiator and the drone never end by themselves; plain chords and
             // strums are left to ring out through their release.
@@ -414,44 +447,148 @@
             this.refresh();
         }
 
-        // Integrates the tempo on the audio clock and fires one chord at every beat
+        // Drums and bass do not go through the chord compressor (which would squash them
+        // and be ducked by every kick): they have their own volume node, which follows the
+        // master volume, and both paths end in a common limiter.
+        ensureOutput() {
+            const ctx = audio.ctx;
+            if (!this.out || this.out.ctx !== ctx) {
+                const limiter = ctx.createDynamicsCompressor();
+                limiter.threshold.value = -2;
+                limiter.knee.value = 0;
+                limiter.ratio.value = 20;
+                limiter.attack.value = 0.001;
+                limiter.release.value = 0.06;
+                try { audio.compressor.disconnect(); } catch (e) {}
+                // Soft clipper after the limiter: linear below 0.8, saturates towards 1.0,
+                // so the sum of chords, drums and bass can never exceed full scale.
+                const clip = ctx.createWaveShaper();
+                const curve = new Float32Array(2049);
+                for (let i = 0; i < curve.length; i++) {
+                    const x = (i / 1024) - 1;
+                    const ax = Math.abs(x);
+                    curve[i] = ax <= 0.8 ? x : Math.sign(x) * (0.8 + 0.2 * Math.tanh((ax - 0.8) / 0.2));
+                }
+                clip.curve = curve;
+                clip.oversample = '2x';
+                audio.compressor.connect(limiter);
+                limiter.connect(clip);
+                clip.connect(ctx.destination);
+                const gain = ctx.createGain();
+                gain.gain.value = audio.volume;
+                gain.connect(limiter);
+                this.out = { ctx, limiter, clip, gain };
+            }
+            return this.out.gain;
+        }
+
+        currentGenre() { return this.el.genre ? this.el.genre.value : ''; }
+        currentStyle() { return this.el.style ? this.el.style.value : ''; }
+
+        // Drum hits and bass notes of every bar, computed once per Play. The bass of each
+        // bar looks at the chord of the next bar (the last bar looks at the first one).
+        buildPlan() {
+            const n = this.steps.length;
+            const info = this.steps.map(name => {
+                const r = resolveChord(name);
+                return r ? { pc: ((r.root.midi % 12) + 12) % 12, iv: r.row.intervals } : { pc: 0, iv: [0, 4, 7] };
+            });
+            this.plan = this.steps.map((name, i) => ({
+                drums: R.planDrums(this.feelId, this.stepsPerBar, n > 1 && i === n - 1),
+                bass: R.planBass(this.feelId, i, this.stepsPerBar, info[i], info[(i + 1) % n])
+            }));
+        }
+
+        setSection(which, on) {
+            if (which === 'drums') this.drumsOn = on;
+            else this.bassOn = on;
+            const btn = which === 'drums' ? this.el.drums : this.el.bassBtn;
+            if (btn) {
+                btn.setAttribute('aria-pressed', String(on));
+                btn.classList.toggle('is-on', on);
+            }
+            // notes already queued (at most LOOKAHEAD seconds) are silenced too
+            const node = which === 'drums' ? this.kit : this.bass;
+            if (node && audio.ctx) {
+                const t = audio.ctx.currentTime;
+                node.bus.gain.cancelScheduledValues(t);
+                node.bus.gain.setTargetAtTime(on ? (which === 'drums' ? DRUM_LEVEL : BASS_LEVEL) : 0, t, 0.006);
+            }
+        }
+
+        // Schedules, on the audio clock, every step that falls inside the lookahead window.
+        // The beat position is integrated from the audio clock, so tempo changes are continuous.
         tick() {
             if (!audio.audioActive || !audio.ctx) {
                 this.stop();
                 return;
             }
-            const t = audio.ctx.currentTime;
-            const dt = t - this.lastT;
-            this.lastT = t;
-            if (dt <= 0) return;
+            const now = audio.ctx.currentTime;
+            const dt = now - this.lastT;
+            this.lastT = now;
+            if (dt > 0) this.beatPos += dt * this.currentBpm() / 60;
+            this.out.gain.gain.setTargetAtTime(audio.volume, now, 0.02);   // follow the master volume
 
-            this.beatPos += dt * this.currentBpm() / 60;
-            const beat = Math.floor(this.beatPos);
+            const bpm = this.currentBpm();
+            const horizon = this.beatPos + LOOKAHEAD * bpm / 60;
+            const feel = R.FEELS[this.feelId];
 
-            if (beat > this.beatCount) {
-                // After a stall several beats may have been crossed: walk through every
-                // step (to keep the progression tracker in order) but play only the last chord.
-                for (let b = this.beatCount + 1; b <= beat; b++) {
-                    this.triggerStep(b % (this.steps.length * this.beats), b === beat);
-                }
-                this.beatCount = beat;
+            for (;;) {
+                const s = this.nextStep;
+                const pos = s / R.STEPS_PER_BEAT + R.stepOffset(feel, s % this.stepsPerBar);
+                if (pos > horizon) break;
+                const when = now + (pos - this.beatPos) * 60 / bpm;
+                this.scheduleStep(s, when, when < now - LATE_SEC);
+                this.nextStep++;
             }
         }
 
-        // beatIdx counts beats from the start of the progression: bar = beatIdx / beats.
-        // The chord is selected on the first beat of the bar (progression tracker and
-        // voicing advance once per bar) and struck again on every beat.
-        triggerStep(beatIdx, audible) {
-            const bar = Math.floor(beatIdx / this.beats);
-            const beat = beatIdx % this.beats;
-            const name = this.steps[bar];
-            if (beat === 0) {
-                const resolved = resolveChord(name);
+        // 'late' = the step is already in the past (the page was stalled): the chord is still
+        // selected, so that the progression tracker stays in order, but nothing is played.
+        scheduleStep(s, when, late) {
+            const i = s % this.stepsPerBar;
+            const bar = Math.floor(s / this.stepsPerBar) % this.steps.length;
+            const plan = this.plan[bar];
+
+            if (i % R.STEPS_PER_BEAT === 0) this.scheduleChord(bar, i === 0, when, late);
+            if (late) return;
+
+            if (this.drumsOn && this.kit) {
+                plan.drums[i].forEach(h => this.kit.hit(h.voice, when, h.vel));
+            }
+            const n = plan.bass[i];
+            if (n && this.bassOn && this.bass) {
+                const stepSec = 60 / this.currentBpm() / R.STEPS_PER_BEAT;
+                const gate = R.FEELS[this.feelId].bassGate;
+                this.bass.note(n.midi, when, n.len * stepSec * gate, 0.9, R.FEELS[this.feelId].bassTone);
+            }
+        }
+
+        // Chord on the beat. The chord is selected on the first beat of the bar and, in
+        // plain and Strum mode, struck again on every beat. Arpeggiator and Drone are
+        // continuous modes: they are (re)started once per bar.
+        scheduleChord(bar, isBarStart, when, late) {
+            if (isBarStart) {
+                const resolved = resolveChord(this.steps[bar]);
                 if (!resolved) return;
                 selectChord(resolved.root, resolved.row);
             }
-            if (audible) audio.strumChord(currentStrumNotes);
-            this.el.now.textContent = 'Bar ' + (bar + 1) + ' · beat ' + (beat + 1) + ' · ' + name;
+            if (late) return;
+
+            if (audio.droneMode || audio.arpMode) {
+                if (!isBarStart) return;
+                const delay = Math.max(0, (when - audio.ctx.currentTime) * 1000);
+                const timer = setTimeout(() => {
+                    this.timers.delete(timer);
+                    if (this.playing) audio.strumChord(currentStrumNotes);
+                }, delay);
+                this.timers.add(timer);
+            } else if (audio.strumMode) {
+                const stepSec = audio.strumSpeedMs / 1000;
+                currentStrumNotes.slice(0, 5).forEach((note, idx) => audio.playNote(note, 1.0, when + idx * stepSec));
+            } else {
+                currentStrumNotes.slice(0, 4).forEach(note => audio.playNote(note, 1.0, when));
+            }
         }
 
         // Visual playhead, interpolated between scheduler ticks
@@ -459,7 +596,16 @@
             if (!this.playing) return;
             const ahead = Math.max(0, audio.ctx.currentTime - this.lastT);
             const pos = this.beatPos + ahead * this.currentBpm() / 60;
-            this.setActive(Math.floor(pos) % (this.steps.length * this.beats));
+            if (pos >= 0) {
+                const total = this.steps.length * this.beats;
+                const beatIdx = Math.floor(pos) % total;
+                this.setActive(beatIdx);
+                if (beatIdx !== this.shownBeat) {
+                    this.shownBeat = beatIdx;
+                    const bar = Math.floor(beatIdx / this.beats);
+                    this.el.now.textContent = 'Bar ' + (bar + 1) + ' · beat ' + (beatIdx % this.beats + 1) + ' · ' + this.steps[bar];
+                }
+            }
             this.rafId = requestAnimationFrame(() => this.frame());
         }
     }
